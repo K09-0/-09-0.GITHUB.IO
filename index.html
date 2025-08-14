@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <!-- PWA-теги -->
+    <title>Конфигуратор Окон</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#f3f4f6">
+    <link rel="apple-touch-icon" href="icon-192x192.png">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --profile-bg: #f3f4f6;
+            --profile-border: #d1d5db;
+            --profile-shadow: #e5e7eb;
+            --glass-bg: linear-gradient(135deg, rgba(231, 245, 255, 0.9) 0%, rgba(200, 230, 255, 0.6) 100%);
+            --dim-color: #9333ea;
+            --dim-bg: #f5f3ff;
+            --handle-bg: #4b5563;
+        }
+        body { font-family: 'Inter', sans-serif; overscroll-behavior: none; }
+        .handle {
+            position: absolute; background: var(--handle-bg);
+            border: 1px solid rgba(255,255,255,0.3); border-radius: 4px; z-index: 20;
+            box-shadow: 1px 1px 3px rgba(0,0,0,0.2); width: 12px; height: 50px;
+        }
+        .impost {
+            background: var(--profile-bg);
+            box-shadow: inset 1px 0 0 var(--profile-shadow), inset -1px 0 0 var(--profile-shadow), inset 0 1px 0 var(--profile-shadow), inset 0 -1px 0 var(--profile-shadow);
+            transition: background-color 0.2s;
+        }
+        .impost:hover { background-color: #d1d5db; }
+        .impost-h { cursor: col-resize; }
+        .impost-v { cursor: row-resize; }
+        
+        .dimension-line { position: absolute; display: flex; justify-content: center; align-items: center; }
+        .dimension-line .line { position: absolute; background-color: var(--dim-color); }
+        .dimension-line .tick { position: absolute; background-color: var(--dim-color); }
+        .dim-horizontal .line { height: 1px; width: 100%; }
+        .dim-horizontal .tick { width: 1px; height: 8px; top: -3.5px; }
+        .dim-vertical .line { width: 1px; height: 100%; }
+        .dim-vertical .tick { height: 1px; width: 8px; left: -3.5px; }
+        .dim-text { color: var(--dim-color); background-color: var(--dim-bg); font-size: 12px; padding: 1px 4px; border-radius: 3px; z-index: 1; }
+        
+        .selected-cell .sash-frame { box-shadow: inset 0 0 0 3px #3b82f6 !important; }
+
+        .color-swatch {
+            width: 2rem; height: 2rem; border-radius: 50%; cursor: pointer;
+            border: 2px solid transparent; transition: all 0.2s;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+        .color-swatch.active { border-color: #3b82f6; transform: scale(1.1); }
+        .wood-texture {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 100 100'%3E%3Cfilter id='n' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.03 0.2' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100' height='100' filter='url(%23n)' opacity='0.15'/%3E%3C/svg%3E");
+        }
+        .opening-indicator { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0.6; }
+        .glazing-bead { box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15); }
+        .mosquito-net {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-image: linear-gradient(rgba(0,0,0,0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(0,0,0,0.1) 1px, transparent 1px);
+            background-size: 5px 5px; box-shadow: inset 0 0 0 2px rgba(0,0,0,0.2); border-radius: 1px;
+        }
+        .sash-frame {
+            background: var(--profile-bg);
+            border: 1px solid var(--profile-border);
+            box-shadow: inset 1px 1px 2px rgba(255,255,255,0.5), inset -1px -1px 2px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div class="flex flex-col lg:flex-row h-screen">
+        <!-- Панель управления -->
+        <div class="w-full lg:w-80 xl:w-96 bg-white p-6 shadow-lg overflow-y-auto">
+            <h1 class="text-2xl font-bold mb-6 text-gray-900">Конфигуратор v9</h1>
+            <div id="main-controls" class="space-y-6"></div>
+            <div id="env-controls" class="pt-6 mt-6 border-t"></div>
+            <div id="color-controls" class="pt-6 mt-6 border-t"></div>
+            <div id="cell-controls" class="pt-6 mt-6 border-t hidden"></div>
+            <div class="mt-6 pt-6 border-t border-gray-200">
+                <p class="text-sm text-gray-600"><span class="font-semibold">Как пользоваться:</span><br>- Кликните по ячейке для ее выделения.<br>- Используйте кнопки в панели для разделения.<br>- Перетаскивайте разделители для изменения размеров.</p>
+            </div>
+        </div>
+
+        <!-- Область визуализации -->
+        <div id="canvas-container" class="flex-1 bg-gray-100 flex items-center justify-center p-4 lg:p-12" style="perspective: 2000px;">
+            <div id="window-wrapper" class="relative transition-all duration-300" style="transform-style: preserve-3d;">
+                 <div id="window-visualization" class="shadow-lg rounded-sm relative" style="background: var(--profile-bg); border: 1px solid var(--profile-border); overflow: hidden;"></div>
+                <div id="dimensions-overlay" class="absolute top-0 left-0 w-full h-full pointer-events-none"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    // --- СОСТОЯНИЕ ПРИЛОЖЕНИЯ ---
+    let windowConfig = {
+        width: 1800, height: 1600, profileWidth: 70, showDimensions: true, selectedPath: null,
+        profileColor: { name: 'Белый', value: '#f3f4f6' },
+        structure: { id: 'root', type: 'fixed', children: [], hasMosquitoNet: false },
+        environment: { visible: false, depth: 150 }
+    };
+    
+    // --- КОНСТАНТЫ ---
+    const openingTypes = ['fixed', 'turn-right', 'turn-left', 'tilt', 'tilt-turn-right', 'tilt-turn-left'];
+    const openingTypeLabels = { 'fixed': 'Глухая', 'turn-right': 'Поворотная, правая', 'turn-left': 'Поворотная, левая', 'tilt': 'Откидная', 'tilt-turn-right': 'Поворотно-откидная, правая', 'tilt-turn-left': 'Поворотно-откидная, левая' };
+    const colors = [
+        { name: 'Белый', value: '#f3f4f6' }, { name: 'Антрацит', value: '#374151' }, { name: 'Черный', value: '#111827' },
+        { name: 'Золотой Дуб', value: 'linear-gradient(to bottom, #d8a868, #b08048, #d8a868)', texture: true },
+        { name: 'Темный Дуб', value: 'linear-gradient(to bottom, #5a3a22, #412a18, #5a3a22)', texture: true },
+        { name: 'Орех', value: 'linear-gradient(to bottom, #8c5a2e, #623d1d, #8c5a2e)', texture: true },
+        { name: 'Махагон', value: 'linear-gradient(to bottom, #8B4513, #6B2E0B, #8B4513)', texture: true },
+        { name: 'Винчестер', value: 'linear-gradient(to bottom, #a18262, #846749, #a18262)', texture: true },
+        { name: 'Шеффилд', value: 'linear-gradient(to bottom, #c2b2a3, #a18f7e, #c2b2a3)', texture: true },
+        { name: 'Кремовый', value: '#f5f5dc' },
+    ];
+    let scale = 1;
+
+    // --- DOM ЭЛЕМЕНТЫ ---
+    const getEl = (id) => document.getElementById(id);
+    const canvasContainer = getEl('canvas-container'), windowVis = getEl('window-visualization'), dimensionsOverlay = getEl('dimensions-overlay'), windowWrapper = getEl('window-wrapper');
+    const mainControls = getEl('main-controls'), cellControls = getEl('cell-controls'), colorControls = getEl('color-controls'), envControls = getEl('env-controls');
+
+    // --- ИНИЦИАЛИЗАЦИЯ ---
+    function init() {
+        buildControls();
+        render();
+        window.addEventListener('resize', render);
+        
+        // Регистрация Service Worker
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').then(registration => {
+                    console.log('ServiceWorker registration successful with scope: ', registration.scope);
+                }, err => {
+                    console.log('ServiceWorker registration failed: ', err);
+                });
+            });
+        }
+    }
+
+    // --- ПОСТРОЕНИЕ ИНТЕРФЕЙСА ---
+    function createSliderControl(label, id, min, max, value) {
+        return `<div><label for="${id}" class="block text-sm font-medium text-gray-700 mb-1">${label}</label><div class="flex items-center space-x-3"><input type="range" id="${id}" min="${min}" max="${max}" value="${value}" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"><input type="number" id="${id}Value" value="${value}" class="w-20 rounded-md border-gray-300 shadow-sm text-sm"></div></div>`;
+    }
+
+    function buildControls() {
+        mainControls.innerHTML = `${createSliderControl('Ширина окна (мм)', 'windowWidth', 500, 5000, windowConfig.width)}${createSliderControl('Высота окна (мм)', 'windowHeight', 500, 3000, windowConfig.height)}${createSliderControl('Ширина профиля (мм)', 'profileWidth', 58, 90, windowConfig.profileWidth)}<div><label class="flex items-center"><input type="checkbox" id="toggleDimensions" class="h-4 w-4 rounded" ${windowConfig.showDimensions ? 'checked' : ''}><span class="ml-2 text-sm text-gray-600">Показывать размеры</span></label></div>`;
+        envControls.innerHTML = `<h3 class="text-lg font-medium text-gray-900 mb-3">Окружение</h3><div><label class="flex items-center"><input type="checkbox" id="toggleEnv" class="h-4 w-4 rounded" ${windowConfig.environment.visible ? 'checked' : ''}><span class="ml-2 text-sm text-gray-600">Подоконник и откосы</span></label></div><div id="env-depth-control" class="${windowConfig.environment.visible ? '' : 'hidden'} mt-4">${createSliderControl('Глубина откосов (мм)', 'envDepth', 50, 500, windowConfig.environment.depth)}</div>`;
+        colorControls.innerHTML = `<h3 class="text-lg font-medium text-gray-900 mb-3">Цвет профиля</h3><div class="flex flex-wrap gap-3">${colors.map(c => `<div class="color-swatch ${c.texture ? 'wood-texture' : ''} ${windowConfig.profileColor.name === c.name ? 'active' : ''}" style="background: ${c.value}" title="${c.name}" data-name="${c.name}"></div>`).join('')}</div>`;
+        cellControls.innerHTML = `<h3 class="text-lg font-medium text-gray-900 mb-3">Выбранная секция</h3><div id="cell-info" class="mb-4 text-sm bg-gray-50 p-3 rounded-lg"></div><div id="cell-size-controls" class="space-y-2 mb-3"></div><div class="space-y-3"><div id="mosquito-net-control" class="hidden"><label class="flex items-center"><input type="checkbox" id="mosquito-net-checkbox" class="h-4 w-4 rounded"><span class="ml-2 text-sm text-gray-600">Москитная сетка</span></label></div><div class="grid grid-cols-2 gap-2"><button id="split-v-btn" class="w-full py-2 px-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 flex items-center justify-center" title="Разделить по вертикали"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M3 12h18"/></svg></svg></button><button id="split-h-btn" class="w-full py-2 px-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 flex items-center justify-center" title="Разделить по горизонтали"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18"/><path d="M12 3v18" transform="rotate(90 12 12)"/></svg></button></div><button id="cycle-type-btn" class="w-full py-2 px-4 bg-gray-200 rounded-md">Сменить тип открывания</button><button id="delete-split-btn" class="w-full py-2 px-4 bg-red-500 text-white rounded-md hover:bg-red-600">Удалить разделение</button></div>`;
+
+        const addSliderListeners = (id, configKey, obj = windowConfig) => {
+            const slider = getEl(id), valueInput = getEl(`${id}Value`);
+            slider.addEventListener('input', () => { valueInput.value = slider.value; obj[configKey] = Number(slider.value); render(); });
+            valueInput.addEventListener('change', () => { slider.value = valueInput.value; obj[configKey] = Number(valueInput.value); render(); });
+        };
+        addSliderListeners('windowWidth', 'width'); addSliderListeners('windowHeight', 'height'); addSliderListeners('profileWidth', 'profileWidth');
+        addSliderListeners('envDepth', 'depth', windowConfig.environment);
+        getEl('toggleDimensions').addEventListener('change', e => { windowConfig.showDimensions = e.target.checked; render(); });
+        getEl('toggleEnv').addEventListener('change', e => { windowConfig.environment.visible = e.target.checked; getEl('env-depth-control').classList.toggle('hidden', !e.target.checked); render(); });
+        document.querySelectorAll('.color-swatch').forEach(sw => sw.addEventListener('click', () => selectColor(sw.dataset.name)));
+        getEl('split-h-btn').addEventListener('click', () => splitSelected('horizontal'));
+        getEl('split-v-btn').addEventListener('click', () => splitSelected('vertical'));
+        getEl('cycle-type-btn').addEventListener('click', cycleSelectedType);
+        getEl('delete-split-btn').addEventListener('click', deleteSelectedSplit);
+        getEl('mosquito-net-checkbox').addEventListener('change', toggleMosquitoNet);
+    }
+
+    // --- РЕНДЕРИНГ ---
+    function render() {
+        const root = document.documentElement;
+        const color = windowConfig.profileColor;
+        root.style.setProperty('--profile-bg', color.value);
+        root.style.setProperty('--profile-border', color.texture ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.1)');
+        
+        const isDark = isColorDark(color.value);
+        root.style.setProperty('--dim-color', isDark ? '#f3f4f6' : '#9333ea');
+        root.style.setProperty('--dim-bg', isDark ? 'rgba(0,0,0,0.4)' : '#f5f3ff');
+        root.style.setProperty('--handle-bg', isDark ? '#e5e7eb' : '#4b5563');
+        
+        const containerW = canvasContainer.clientWidth - 128, containerH = canvasContainer.clientHeight - 128;
+        scale = Math.min(containerW / windowConfig.width, containerH / windowConfig.height, 1);
+
+        const visWidth = windowConfig.width * scale, visHeight = windowConfig.height * scale;
+        
+        windowVis.innerHTML = '';
+        windowVis.style.width = `${visWidth}px`;
+        windowVis.style.height = `${visHeight}px`;
+
+        const dimensions = [];
+        renderNode(windowConfig.structure, windowVis, 0, 0, visWidth, visHeight, dimensions);
+        
+        dimensionsOverlay.innerHTML = '';
+        if (windowConfig.showDimensions) renderDimensions(visWidth, visHeight, dimensions);
+        
+        renderEnvironment(visWidth, visHeight);
+    }
+
+    function renderNode(node, parentEl, x, y, width, height, dimensions) {
+        const profileW = windowConfig.profileWidth * scale;
+        const impostW = profileW;
+
+        if (node.children.length > 0) {
+            let accumulatedSize = 0;
+            const isHorizontal = node.direction === 'horizontal';
+            const totalDividerWidth = (node.children.length - 1) * impostW;
+            const netSize = (isHorizontal ? width : height) - totalDividerWidth;
+
+            // 1. Отрисовка импостов
+            node.children.forEach((child, i) => {
+                const childSize = netSize * node.ratios[i];
+                if (i < node.children.length - 1) {
+                    const divider = document.createElement('div');
+                    divider.className = `impost absolute z-10 ${isHorizontal ? 'impost-h' : 'impost-v'}`;
+                    if (isHorizontal) {
+                        divider.style.left = `${x + accumulatedSize + childSize}px`;
+                        divider.style.top = `${y}px`;
+                        divider.style.width = `${impostW}px`;
+                        divider.style.height = `${height}px`;
+                    } else {
+                        divider.style.left = `${x}px`;
+                        divider.style.top = `${y + accumulatedSize + childSize}px`;
+                        divider.style.width = `${width}px`;
+                        divider.style.height = `${impostW}px`;
+                    }
+                    parentEl.appendChild(divider);
+                    makeDividerDraggable(divider, node, i, isHorizontal, width, height);
+                }
+                accumulatedSize += childSize + impostW;
+            });
+
+            // 2. Рекурсивная отрисовка дочерних ячеек
+            accumulatedSize = 0;
+            node.children.forEach((child, i) => {
+                const childSize = netSize * node.ratios[i];
+                const childX = x + (isHorizontal ? accumulatedSize : 0);
+                const childY = y + (isHorizontal ? 0 : accumulatedSize);
+                const childW = isHorizontal ? childSize : width;
+                const childH = isHorizontal ? height : childSize;
+                renderNode(child, parentEl, childX, childY, childW, childH, dimensions);
+                accumulatedSize += childSize + impostW;
+            });
+
+        } else { // Лист - отрисовка створки/глухой части
+            const sashProfileW = profileW * 0.9;
+            const cellEl = document.createElement('div');
+            cellEl.className = 'absolute';
+            cellEl.style.left = `${x}px`;
+            cellEl.style.top = `${y}px`;
+            cellEl.style.width = `${width}px`;
+            cellEl.style.height = `${height}px`;
+            
+            if (node.type !== 'fixed') { // Открывающаяся створка
+                const sashFrame = document.createElement('div');
+                sashFrame.className = 'sash-frame w-full h-full relative cursor-pointer';
+                sashFrame.style.padding = `${sashProfileW}px`;
+                
+                const glassPane = document.createElement('div');
+                glassPane.className = 'glass-pane glazing-bead w-full h-full relative';
+                glassPane.style.background = 'var(--glass-bg)';
+                
+                addOpeningVisuals(sashFrame, node, sashProfileW);
+                if (node.hasMosquitoNet) {
+                    const net = document.createElement('div'); net.className = 'mosquito-net'; glassPane.appendChild(net);
+                }
+                sashFrame.appendChild(glassPane);
+                cellEl.appendChild(sashFrame);
+            } else { // Глухая часть
+                cellEl.className += ' sash-frame cursor-pointer';
+                cellEl.style.padding = `${profileW}px`;
+                const glassPane = document.createElement('div');
+                glassPane.className = 'glass-pane glazing-bead w-full h-full';
+                glassPane.style.background = 'var(--glass-bg)';
+                cellEl.appendChild(glassPane);
+            }
+            
+            if (node.id === windowConfig.selectedPath) {
+                cellEl.classList.add('selected-cell');
+            }
+            
+            cellEl.addEventListener('click', (e) => { e.stopPropagation(); selectCell(node.id, width, height); });
+            dimensions.push({ x, y, width, height, node });
+            parentEl.appendChild(cellEl);
+        }
+    }
+    
+    function renderDimensions(visWidth, visHeight, dimensions) {
+        const dimOffset = 25;
+        createDimensionLine(-dimOffset, 0, visHeight, 90, windowConfig.height);
+        createDimensionLine(0, visHeight + dimOffset, visWidth, 0, windowConfig.width);
+        
+        dimensions.forEach(dim => {
+            const profileW = windowConfig.profileWidth * scale;
+            const sashProfileW = profileW * 0.9;
+            const glassW = dim.width - (dim.node.type !== 'fixed' ? sashProfileW * 2 : profileW * 2);
+            const glassH = dim.height - (dim.node.type !== 'fixed' ? sashProfileW * 2 : profileW * 2);
+            const glassX = dim.x + (dim.node.type !== 'fixed' ? sashProfileW : profileW);
+            const glassY = dim.y + (dim.node.type !== 'fixed' ? sashProfileW : profileW);
+            
+            createDimensionLine(glassX, glassY + glassH + 5, glassW, 0, Math.round(glassW / scale));
+            createDimensionLine(glassX - 5, glassY, glassH, 90, Math.round(glassH / scale));
+        });
+    }
+
+    function renderEnvironment(visWidth, visHeight) {
+        windowWrapper.style.transform = '';
+        windowWrapper.style.padding = '0';
+        if (windowConfig.environment.visible) {
+            const depth = windowConfig.environment.depth * scale * 0.2;
+            windowWrapper.style.padding = `${depth}px ${depth}px ${depth+30*scale}px`;
+            windowWrapper.style.transform = `rotateX(10deg) rotateY(-10deg)`;
+        }
+    }
+    
+    function createDimensionLine(x, y, length, angle, text) {
+        if (length < 20) return;
+        const lineEl = document.createElement('div');
+        lineEl.className = `dimension-line ${angle === 0 ? 'dim-horizontal' : 'dim-vertical'}`;
+        lineEl.style.transform = `translate(${x}px, ${y}px) rotate(${angle}deg)`;
+        lineEl.style.width = `${length}px`;
+        lineEl.innerHTML = `<div class="line"></div><div class="tick" style="left:0"></div><div class="tick" style="right:0"></div><span class="dim-text" style="transform: rotate(${-angle}deg)">${text}</span>`;
+        dimensionsOverlay.appendChild(lineEl);
+    }
+    
+    function addOpeningVisuals(container, cell, sashProfileW) {
+        if (cell.type.startsWith('turn-') || cell.type.startsWith('tilt-turn-')) {
+            const handle = document.createElement('div'); handle.className = 'handle';
+            handle.style.top = `calc(50% - 25px)`;
+            if (cell.type.includes('right')) handle.style.left = `${sashProfileW * 0.1}px`; else handle.style.right = `${sashProfileW * 0.1}px`;
+            container.appendChild(handle);
+        }
+        const indicator = document.createElement('div'); indicator.className = 'opening-indicator';
+        let svgContent = '';
+        const stroke = 'stroke-gray-600/80', dash = 'stroke-dasharray="4 4"', p = sashProfileW * 0.5;
+        const glassPane = container.querySelector('.glass-pane');
+        const cellWidth = glassPane.clientWidth;
+        const cellHeight = glassPane.clientHeight;
+
+        if (cell.type.includes('turn')) {
+            const x1 = cell.type.includes('left') ? cellWidth - p : p, arcX = cell.type.includes('left') ? p : cellWidth - p, sweep = cell.type.includes('left') ? 0 : 1;
+            svgContent += `<path d="M ${x1} ${p} L ${x1} ${cellHeight - p}" fill="none" class="${stroke}" stroke-width="1.5" /><path d="M ${x1} ${p} A ${cellWidth - 2*p} ${cellWidth - 2*p} 0 0 ${sweep} ${arcX} ${cellHeight/2}" fill="none" class="${stroke}" stroke-width="1.5" ${dash} />`;
+        }
+        if (cell.type.includes('tilt')) {
+            const tiltH = cellHeight * 0.3;
+            svgContent += `<path d="M ${p} ${p} L ${cellWidth/2} ${tiltH} L ${cellWidth-p} ${p}" fill="none" class="${stroke}" stroke-width="1.5" ${dash} />`;
+        }
+        if (svgContent) { 
+            indicator.innerHTML = `<svg width="100%" height="100%">${svgContent}</svg>`;
+            glassPane.appendChild(indicator);
+        }
+    }
+
+    // --- ЛОГИКА ПРИЛОЖЕНИЯ ---
+    function findNode(path, node = windowConfig.structure, parent = null) {
+        if (node.id === path) return { node, parent };
+        if (!node.children || node.children.length === 0) return null;
+        for (const child of node.children) { const found = findNode(path, child, node); if (found) return found; }
+        return null;
+    }
+
+    function selectCell(path, width, height) {
+        windowConfig.selectedPath = path;
+        const { node, parent } = findNode(path);
+        
+        cellControls.classList.remove('hidden');
+        const info = getEl('cell-info');
+        let sizeInfo = '';
+        if (width && height) { sizeInfo = `<b>Размер:</b> ${Math.round(width/scale)} x ${Math.round(height/scale)} мм<br>`; }
+        info.innerHTML = `${sizeInfo}<b>Тип:</b> ${openingTypeLabels[node.type] || 'Контейнер'}`;
+        
+        const isLeaf = node.children.length === 0;
+        getEl('cycle-type-btn').style.display = isLeaf ? 'block' : 'none';
+        getEl('delete-split-btn').style.display = parent ? 'block' : 'none';
+        
+        const mosquitoControl = getEl('mosquito-net-control');
+        if (isLeaf && node.type !== 'fixed') {
+            mosquitoControl.style.display = 'block';
+            getEl('mosquito-net-checkbox').checked = node.hasMosquitoNet;
+        } else { mosquitoControl.style.display = 'none'; }
+        
+        const sizeControls = getEl('cell-size-controls');
+        if (parent) {
+            const isHorizontal = parent.direction === 'horizontal';
+            const dim = isHorizontal ? 'ширина' : 'высота';
+            const val = isHorizontal ? width : height;
+            sizeControls.innerHTML = `<div><label class="text-sm">Задать ${dim}</label><input type="number" id="manual-size" value="${Math.round(val/scale)}" class="w-full mt-1 p-1 border rounded-md"></div>`;
+            getEl('manual-size').addEventListener('change', (e) => updateCellSize(Number(e.target.value), isHorizontal));
+        } else {
+            sizeControls.innerHTML = '';
+        }
+
+        render();
+    }
+
+    function selectColor(name) {
+        windowConfig.profileColor = colors.find(c => c.name === name);
+        document.querySelectorAll('.color-swatch').forEach(sw => sw.classList.toggle('active', sw.dataset.name === name));
+        render();
+    }
+
+    function splitSelected(direction) {
+        const path = windowConfig.selectedPath;
+        if (!path) return;
+        const { node } = findNode(path);
+
+        if (node.children.length > 0 && node.direction !== direction) {
+            alert("Нельзя смешивать вертикальное и горизонтальное разделение в одной секции. Сначала удалите текущее разделение."); return;
+        }
+
+        if (node.children.length > 0) {
+            node.children.push({ id: `${node.id}.${node.children.length}`, type: 'fixed', children: [], hasMosquitoNet: false });
+            node.ratios = Array(node.children.length).fill(1 / node.children.length);
+        } else {
+            const oldType = node.type, oldNet = node.hasMosquitoNet;
+            delete node.type; delete node.hasMosquitoNet;
+            node.direction = direction;
+            node.children = [
+                { id: `${node.id}.0`, type: oldType, children: [], hasMosquitoNet: oldNet },
+                { id: `${node.id}.1`, type: 'fixed', children: [], hasMosquitoNet: false }
+            ];
+            node.ratios = [0.5, 0.5];
+        }
+        selectCell(path);
+    }
+    
+    function deleteSelectedSplit() {
+        const path = windowConfig.selectedPath;
+        if (!path) return;
+        const { node, parent } = findNode(path);
+
+        if (!parent) {
+            if(node.children.length > 0){
+                Object.assign(node, { type: 'fixed', children: [], hasMosquitoNet: false });
+                delete node.direction; delete node.ratios;
+                selectCell('root');
+            }
+            return;
+        }
+        
+        const nodeIndex = parent.children.findIndex(c => c.id === node.id);
+        parent.children.splice(nodeIndex, 1);
+        parent.ratios.splice(nodeIndex, 1);
+        
+        const totalRatio = parent.ratios.reduce((sum, r) => sum + r, 0);
+        parent.ratios = parent.ratios.map(r => r / totalRatio);
+
+        if (parent.children.length === 1) {
+            const grandParentResult = findNode(parent.id);
+            const grandParent = grandParentResult ? grandParentResult.parent : null;
+            const promotedNode = { ...parent.children[0], id: parent.id };
+            if (grandParent) {
+                const parentIndexInGrandParent = grandParent.children.findIndex(c => c.id === parent.id);
+                grandParent.children[parentIndexInGrandParent] = promotedNode;
+            } else {
+                 windowConfig.structure = promotedNode;
+            }
+            windowConfig.selectedPath = promotedNode.id;
+        } else {
+            windowConfig.selectedPath = parent.id;
+        }
+        selectCell(windowConfig.selectedPath);
+    }
+    
+    function cycleSelectedType() {
+        const path = windowConfig.selectedPath;
+        if (!path) return;
+        const { node } = findNode(path);
+        if (node.children.length > 0) return;
+        
+        const nextIndex = (openingTypes.indexOf(node.type) + 1) % openingTypes.length;
+        node.type = openingTypes[nextIndex];
+        if (node.type === 'fixed') { node.hasMosquitoNet = false; }
+        selectCell(path);
+    }
+    
+    function toggleMosquitoNet(e) {
+        const path = windowConfig.selectedPath;
+        if (!path) return;
+        const { node } = findNode(path);
+        if (node.children.length === 0 && node.type !== 'fixed') { node.hasMosquitoNet = e.target.checked; }
+        render();
+    }
+    
+    function makeDividerDraggable(divider, node, index, isHorizontal, width, height) {
+        divider.addEventListener('mousedown', e => {
+            e.preventDefault(); e.stopPropagation();
+            const startPos = isHorizontal ? e.clientX : e.clientY;
+            const impostW = windowConfig.profileWidth * scale;
+            const totalDividerWidth = (node.children.length - 1) * impostW;
+            const netSize = (isHorizontal ? width : height) - totalDividerWidth;
+
+            const initialSize1 = netSize * node.ratios[index];
+            const initialSize2 = netSize * node.ratios[index + 1];
+            
+            function onMouseMove(moveEvent) {
+                const dPos = (isHorizontal ? moveEvent.clientX : moveEvent.clientY) - startPos;
+                let newSize1 = initialSize1 + dPos, newSize2 = initialSize2 - dPos;
+                
+                const minPixelSize = 200 * scale;
+                if (newSize1 < minPixelSize || newSize2 < minPixelSize) return;
+                
+                const totalNetSize = newSize1 + newSize2;
+                node.ratios[index] = newSize1 / totalNetSize;
+                node.ratios[index+1] = newSize2 / totalNetSize;
+                
+                render();
+            }
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mouseup', () => document.removeEventListener('mousemove', onMouseMove), { once: true });
+        });
+    }
+
+    function updateCellSize(newSize, isHorizontal) {
+        const path = windowConfig.selectedPath;
+        if (!path) return;
+        const { node, parent } = findNode(path);
+        if (!parent) return;
+
+        const impostW = windowConfig.profileWidth;
+        const totalDividerWidth = (parent.children.length - 1) * impostW;
+        const parentSize = isHorizontal ? windowConfig.width : windowConfig.height; // Approximation
+        const netSize = parentSize - totalDividerWidth;
+
+        const nodeIndex = parent.children.findIndex(c => c.id === node.id);
+        const siblingIndex = (nodeIndex === parent.children.length - 1) ? nodeIndex - 1 : nodeIndex + 1;
+        if (siblingIndex < 0) return;
+
+        const currentSize = netSize * parent.ratios[nodeIndex];
+        const siblingSize = netSize * parent.ratios[siblingIndex];
+        
+        const delta = newSize - currentSize;
+        const newSiblingSize = siblingSize - delta;
+
+        if (newSiblingSize < 200) {
+            alert('Размер соседней секции не может быть меньше 200мм');
+            return;
+        }
+
+        const totalPairSize = currentSize + siblingSize;
+        parent.ratios[nodeIndex] = newSize / totalPairSize;
+        parent.ratios[siblingIndex] = newSiblingSize / totalPairSize;
+
+        const totalRatio = parent.ratios[nodeIndex] + parent.ratios[siblingIndex];
+        const originalTotalRatio = (currentSize + siblingSize) / netSize;
+        parent.ratios[nodeIndex] *= originalTotalRatio / totalRatio;
+        parent.ratios[siblingIndex] *= originalTotalRatio / totalRatio;
+
+        render();
+    }
+    
+    function isColorDark(color) {
+        if (color.startsWith('linear-gradient')) {
+            const match = color.match(/#([a-fA-F0-9]{6}|[a-fA-F0-9]{3})/);
+            if (match) color = match[0];
+            else return true; // Assume dark for complex gradients
+        }
+        const hex = color.replace('#', '');
+        const r = parseInt(hex.substring(0, 2), 16);
+        const g = parseInt(hex.substring(2, 4), 16);
+        const b = parseInt(hex.substring(4, 6), 16);
+        const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        return luminance < 0.5;
+    }
+
+    document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
